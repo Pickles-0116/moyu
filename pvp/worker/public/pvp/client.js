@@ -1,18 +1,14 @@
 "use strict";
 
 (() => {
-  const WORLD = { width: 1280, height: 480, wall: 394, ground: 389 };
+  const data = globalThis.SentinelData;
+  const { wall, ground } = data.world;
   const SERVER = new URLSearchParams(location.search).get("server") || "";
+
   const wallTop = levels => 271 - Math.min(7, levels.height) * 10;
   const extraSpan = level => 124 * level / (level + 4);
-  const defenderX = levels => WORLD.wall - 62 - extraSpan(levels.thickness);
+  const defenderX = levels => wall - 62 - extraSpan(levels.thickness);
 
-  const ENEMY = {
-    walker: { name: "普通尸", color: "#5a6b74" },
-    climber: { name: "攀爬尸", color: "#6f5a44" },
-    toxic: { name: "隐身尸", color: "#3f7d63" },
-    heavy: { name: "巨人", color: "#334d5c" }
-  };
   const DECK = {
     line: { name: "普通僵尸", price: 11, wait: 3, wave: 1 },
     stealth: { name: "隐身僵尸", price: 18, wait: 7, wave: 2 },
@@ -58,11 +54,73 @@
 
   const $ = id => document.getElementById(id);
   const canvas = $("scene");
-  const ctx = canvas.getContext("2d");
   let session = JSON.parse(localStorage.getItem("pvp-session") || "null");
   let state = null;
-  let lastRender = "";
   let lastSeq = -1;
+
+  const view = {
+    match: null,
+    prevMatch: null,
+    pollTime: 0,
+    get enemies() {
+      if (!this.match) return [];
+      return this.interpolate();
+    },
+    interpolate() {
+      const current = this.match.enemies;
+      if (!this.prevMatch || !this.prevMatch.enemies.length) return current;
+      const alpha = Math.min(1, (performance.now() - this.pollTime) / 120);
+      if (alpha >= 1) return current;
+      const previous = new Map(this.prevMatch.enemies.map(enemy => [enemy.id, enemy]));
+      return current.map(enemy => {
+        const before = previous.get(enemy.id);
+        if (!before || before.phase !== enemy.phase) return enemy;
+        return {
+          ...enemy,
+          x: before.x + (enemy.x - before.x) * alpha,
+          timer: before.timer + (enemy.timer - before.timer) * alpha,
+          age: (before.age || 0) + ((enemy.age || 0) - (before.age || 0)) * alpha
+        };
+      });
+    },
+    get wallSpan() { return extraSpan(this.match.defender.levels.thickness); },
+    get defenderX() { return defenderX(this.match.defender.levels); },
+    get wallTop() { return wallTop(this.match.defender.levels); },
+    get wall() { return this.match.defender.wall; },
+    get wallMax() { return this.match.defender.wallMax; },
+    get levels() { return this.match.defender.levels; },
+    get wallAttackers() { return this.match.enemies.filter(enemy => enemy.phase === "attack").length; },
+    get broken() { return this.match.defender.broken; },
+    get focus() { return this.match.defender.focus; },
+    veiled(enemy) {
+      return enemy.kind === "toxic" && this.match.defender.flareTimer <= 0 && enemy.phase === "walk" && enemy.x > wall + 125;
+    },
+    get paused() { return false; },
+    get weatherId() { return this.match.defender.weatherId || "cold"; },
+    get flareTimer() { return this.match.defender.flareTimer; },
+    get phase() { return this.match.phase; },
+    get aimRange() { return 380 + (this.match.defender.flareTimer > 0 ? 145 : 0); },
+    eventActive() { return false; },
+    get spawnQueue() { return []; },
+    get waveClock() { return this.match.waveClock; },
+    fuseDuration(enemy) {
+      return { heavy: .75, toxic: .60, climber: .83, walker: 1.08 }[enemy.kind] ?? 1.08;
+    },
+    enemyPosition(enemy) {
+      const floor = ground + (enemy.lane || 0);
+      const top = wallTop(this.match.defender.levels);
+      if (enemy.phase === "climb") return { x: enemy.x, y: floor + (top - floor) * enemy.timer };
+      if (enemy.phase === "parapet") return { x: enemy.x, y: top };
+      if (enemy.phase === "fuse") return { x: enemy.x, y: enemy.entry === "breach" ? ground - 23 : top };
+      return { x: enemy.x, y: floor };
+    },
+    canTarget(enemy, manual = false) {
+      if (manual) return enemy.health > 0 && enemy.x <= wall + 380 + (this.match.defender.flareTimer > 0 ? 145 : 0);
+      return enemy.health > 0 && enemy.x <= wall + this.aimRange && !this.veiled(enemy);
+    }
+  };
+
+  const scene = new globalThis.SentinelScene(canvas, view);
 
   async function api(route, body) {
     const response = await fetch(`${SERVER}/api/${route}`, {
@@ -86,7 +144,11 @@
     $("lobby").hidden = true;
     $("game").hidden = false;
     $("leave").hidden = false;
-    lastRender = "";
+    state = null;
+    lastSeq = -1;
+    view.match = null;
+    view.prevMatch = null;
+    scene.reset();
   }
 
   async function createRoom() {
@@ -134,6 +196,9 @@
     localStorage.removeItem("pvp-session");
     state = null;
     lastSeq = -1;
+    view.match = null;
+    view.prevMatch = null;
+    scene.reset();
     showLobby();
   }
 
@@ -143,9 +208,64 @@
       const result = await api(`state?code=${session.code}&role=${session.role}&token=${session.token}`);
       if (result.error) { leave(); return; }
       state = result;
-      if (result.seq !== lastSeq) { lastSeq = result.seq; render(); }
+      if (result.seq !== lastSeq) {
+        lastSeq = result.seq;
+        synthesize();
+        render();
+      }
     } catch { /* keep polling */ }
     setTimeout(poll, 120);
+  }
+
+  function synthesize() {
+    const match = state.match;
+    const previous = view.prevMatch;
+    view.match = match;
+    if (!previous) {
+      view.prevMatch = match;
+      view.pollTime = performance.now();
+      return;
+    }
+    const before = new Map(previous.enemies.map(enemy => [enemy.id, enemy]));
+    const current = new Map(match.enemies.map(enemy => [enemy.id, enemy]));
+    for (const [id, oldEnemy] of before) {
+      if (oldEnemy.health <= 0) continue;
+      const nowEnemy = current.get(id);
+      if (!nowEnemy || nowEnemy.health <= 0) {
+        scene.handle("kill", {
+          position: view.enemyPosition(oldEnemy),
+          kind: oldEnemy.kind,
+          coins: oldEnemy.coins ?? data.enemies[oldEnemy.kind]?.coins ?? 0
+        });
+      }
+    }
+    for (const [id, oldEnemy] of before) {
+      const nowEnemy = current.get(id);
+      if (!nowEnemy || nowEnemy.health <= 0 || nowEnemy.health >= oldEnemy.health) continue;
+      const position = view.enemyPosition(nowEnemy);
+      scene.handle("shot", { point: position, points: [position], hot: match.defender.ammo > 0, level: match.defender.levels.gun });
+      scene.handle("hit", { position, kind: nowEnemy.kind });
+      if (data.enemies[nowEnemy.kind]?.mass || nowEnemy.id === match.defender.focus) {
+        scene.handle("enemy-damage", { position, amount: Math.round(oldEnemy.health - nowEnemy.health), blast: false });
+      }
+    }
+    if (match.defender.wall < previous.defender.wall) {
+      scene.handle("wall-hit", {
+        position: { x: wall + 15, y: ground },
+        amount: previous.defender.wall - match.defender.wall,
+        broken: match.defender.broken && !previous.defender.broken
+      });
+    }
+    if (match.defender.levels.thickness < previous.defender.levels.thickness) {
+      scene.handle("wall-drop", {
+        position: { x: wall + 15, y: ground },
+        before: previous.defender.levels.thickness,
+        level: match.defender.levels.thickness
+      });
+    }
+    if (previous.defender.flareTimer <= 0 && match.defender.flareTimer > 0) scene.handle("reveal", {});
+    view.prevMatch = match;
+    view.pollTime = performance.now();
   }
 
   function send(action) {
@@ -156,11 +276,11 @@
   function attackerTarget(id) {
     const enemies = state.match.enemies;
     if (id === "siege") {
-      const giant = enemies.filter(e => e.kind === "heavy" && e.health > 0).sort((a, b) => a.x - b.x)[0];
+      const giant = enemies.filter(enemy => enemy.kind === "heavy" && enemy.health > 0).sort((a, b) => a.x - b.x)[0];
       return giant ? giant.id : null;
     }
     if (id === "unfreeze") {
-      const frozen = enemies.find(e => e.freeze > 0);
+      const frozen = enemies.find(enemy => enemy.freeze > 0);
       return frozen ? frozen.id : null;
     }
     if (id === "reset") {
@@ -173,12 +293,9 @@
   function renderAttacker() {
     const a = state.match.attacker;
     const enemies = state.match.enemies;
-    const signature = JSON.stringify([a, state.match.wave, state.match.finished]);
-    if (signature === lastRender) return;
-    lastRender = signature;
     const threat = Math.floor(a.threat);
-    const hasGiant = enemies.some(e => e.kind === "heavy" && e.health > 0);
-    const hasFrozen = enemies.some(e => e.freeze > 0);
+    const hasGiant = enemies.some(enemy => enemy.kind === "heavy" && enemy.health > 0);
+    const hasFrozen = enemies.some(enemy => enemy.freeze > 0);
     const card = (key, deck) => {
       const cooldown = Math.max(0, Math.ceil((a.orderTimes[key] || 0) - state.match.clock));
       const locked = state.match.wave < deck.wave;
@@ -213,9 +330,6 @@
 
   function renderDefender() {
     const d = state.match.defender;
-    const signature = JSON.stringify([d, state.match.finished]);
-    if (signature === lastRender) return;
-    lastRender = signature;
     const coins = Math.floor(d.coins);
     const stat = (key, label, max) => `<div class="stat"><span>${label}</span><div class="bar"><i style="width:${Math.min(100, d.stats[key] / max * 100)}%"></i></div><b>${Math.ceil(d.stats[key])}</b></div>`;
     const upgrade = (key, name, price) => `<button class="cell" data-act="upgrade" data-key="${key}" ${coins < price ? "disabled" : ""}><b>${name} Lv.${d.levels[key]}</b><span>${price} 金币</span></button>`;
@@ -255,66 +369,6 @@
     $("attacker-panel").hidden = session.role !== "attacker";
     $("defender-panel").hidden = session.role !== "defender";
     if (session.role === "attacker") renderAttacker(); else renderDefender();
-    draw();
-  }
-
-  function enemyY(enemy, levels) {
-    const floor = WORLD.ground + (enemy.lane || 0);
-    const top = wallTop(levels);
-    if (enemy.phase === "climb") return floor + (top - floor) * enemy.timer;
-    if (enemy.phase === "parapet") return top;
-    return floor;
-  }
-
-  function draw() {
-    const m = state.match;
-    const d = m.defender;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, WORLD.width, WORLD.height);
-    const sky = ctx.createLinearGradient(0, 0, 0, WORLD.ground);
-    sky.addColorStop(0, "#29424f");
-    sky.addColorStop(1, "#82999f");
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, WORLD.width, WORLD.height);
-    ctx.fillStyle = "#b8ccd0";
-    ctx.fillRect(0, WORLD.ground, WORLD.width, WORLD.height - WORLD.ground);
-    if (m.attacker.fogUntil > m.clock && !d.flareTimer) {
-      ctx.fillStyle = "rgba(190,216,215,.45)";
-      ctx.fillRect(WORLD.wall + 40, 0, WORLD.width - WORLD.wall - 40, WORLD.height);
-    }
-    const top = wallTop(d.levels);
-    const x0 = defenderX(d.levels);
-    ctx.fillStyle = "#4a6571";
-    ctx.fillRect(x0 - 40, top, WORLD.wall - x0 + 40, WORLD.ground + 10 - top);
-    ctx.fillStyle = "#a7c3cd";
-    ctx.fillRect(x0 - 40, top - 5, WORLD.wall - x0 + 40, 5);
-    ctx.fillStyle = "#20313c";
-    ctx.beginPath();
-    ctx.arc(x0, top - 18, 12, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillRect(x0 - 5, top - 16, 10, 24);
-    for (const enemy of [...m.enemies].sort((a, b) => a.x - b.x)) {
-      const def = ENEMY[enemy.kind] || ENEMY.walker;
-      const y = enemyY(enemy, d.levels);
-      const heavy = enemy.kind === "heavy";
-      const w = heavy ? 34 : 16;
-      const h = heavy ? 34 : 22;
-      const body = enemy.freeze > 0 ? "#668f9f" : def.color;
-      ctx.globalAlpha = enemy.kind === "toxic" && !d.flareTimer && enemy.phase === "walk" && enemy.x > WORLD.wall + 125 ? .45 : 1;
-      ctx.fillStyle = body;
-      ctx.fillRect(enemy.x - w / 2, y - h, w, h);
-      ctx.fillStyle = "#dff6ff";
-      ctx.fillRect(enemy.x - w / 2, y - h, w * Math.max(0, enemy.health / enemy.maxHealth), 3);
-      if (enemy.armor > 0) { ctx.fillStyle = "#b5e8ec"; ctx.fillRect(enemy.x - w / 2, y - h - 3, w, 2); }
-      ctx.globalAlpha = 1;
-    }
-    if (d.flareTimer > 0) {
-      const glow = ctx.createRadialGradient(WORLD.wall + 260, 80, 10, WORLD.wall + 260, 140, 420);
-      glow.addColorStop(0, "rgba(180,255,248,.5)");
-      glow.addColorStop(1, "rgba(180,255,248,0)");
-      ctx.fillStyle = glow;
-      ctx.fillRect(0, 0, WORLD.width, WORLD.height);
-    }
   }
 
   function onPanelClick(event) {
@@ -330,15 +384,10 @@
     if (act === "consume") return send({ type: "consume", id: key });
   }
 
-  canvas.addEventListener("click", event => {
-    if (session?.role !== "defender" || state?.finished) return;
-    const rect = canvas.getBoundingClientRect();
-    const sx = WORLD.width / rect.width;
-    const x = (event.clientX - rect.left) * sx;
-    const y = (event.clientY - rect.top) * (WORLD.height / rect.height);
-    const target = state.match.enemies.filter(e => Math.abs(e.x - x) < 24 && Math.abs(enemyY(e, state.match.defender.levels) - y) < 30)
-      .sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
-    send({ type: "focus", enemyId: target ? target.id : null });
+  canvas.addEventListener("pointerup", event => {
+    if (session?.role !== "defender" || state?.finished || !view.match) return;
+    const enemy = scene.targetAt(event.clientX, event.clientY, event.pointerType === "touch");
+    send({ type: "focus", enemyId: enemy ? enemy.id : null });
   });
 
   $("create").addEventListener("click", createRoom);
@@ -346,6 +395,15 @@
   $("leave").addEventListener("click", leave);
   $("attacker-panel").addEventListener("click", onPanelClick);
   $("defender-panel").addEventListener("click", onPanelClick);
+
+  let lastTime = 0;
+  function frame(time) {
+    const dt = lastTime ? Math.min(0.05, (time - lastTime) / 1000) : 0;
+    lastTime = time;
+    if (state && view.match && !$("game").hidden) scene.draw(dt);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
 
   if (session) { enterGame(); poll(); } else { showLobby(); }
 })();

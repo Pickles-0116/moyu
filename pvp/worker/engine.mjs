@@ -401,6 +401,7 @@ class BalanceMatch extends globalThis.SentinelGame {
         heater: this.heater,
         cloak: this.cloak,
         flareTimer: this.flareTimer,
+        weatherId: this.weatherId,
         combatAilments: { ...this.combatAilments },
         resourceAilments: { ...this.resourceAilments }
       },
@@ -428,7 +429,10 @@ class BalanceMatch extends globalThis.SentinelGame {
         armor: enemy.armor,
         shield: enemy.shield,
         freeze: enemy.freeze,
-        hit: enemy.hit
+        hit: enemy.hit,
+        age: enemy.age,
+        entry: enemy.entry,
+        coins: enemy.coins
       }))
     };
   }
