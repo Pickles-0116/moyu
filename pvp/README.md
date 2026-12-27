@@ -33,6 +33,8 @@ node pvp/server.js
 
 静态文件 `pvp/index.html`、`pvp/style.css`、`pvp/client.js` 可放到 GitHub Pages。服务器需要能跑 Node 的主机，客户端用 `?server=https://你的服务地址` 指向它。当前房间存在内存里，重启即清空；多房间并发的权威结算还需要把配置从全局改成按房间隔离。
 
+也可以整包部署到 Cloudflare Workers + Durable Objects，静态页面和 `/api/*` 都在同一个 Worker 里，不需要再跑 Node。步骤见 `pvp/worker/README.md`。
+
 ## 验证
 
 ```powershell
