@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>零度哨线</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="data.js"></script>
+  <script defer src="game.js"></script>
+  <script defer src="scene.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="index.html" aria-label="零度哨线首页">
+        <span class="brand-mark" aria-hidden="true">❄</span>
+        <span><strong>零度哨线</strong><small>极寒末日 · 守城</small></span>
+      </a>
+      <div class="top-actions">
+        <button id="sound-button" class="quiet" type="button" aria-pressed="true">音效 开</button>
+        <button id="pause-button" class="quiet" type="button" disabled>暂停</button>
+        <button id="reset-button" class="quiet" type="button" disabled>重开</button>
+      </div>
+    </header>
+
+    <section class="overview" aria-label="波次和气温">
+      <div class="wave-summary">
+        <div class="wave-number"><small>波次</small><span><strong id="wave-number">01</strong><span id="wave-limit"> / 12</span></span></div>
+        <div class="wave-details"><span id="wave-state">待命</span><div id="wave-track" class="wave-track" aria-hidden="true"></div></div>
+      </div>
+      <div class="weather-summary">
+        <span class="weather-icon" aria-hidden="true">❄</span>
+        <div><small id="weather-label">天气预报</small><div class="weather-line"><strong id="weather-name">寒冷</strong><span id="temperature">−18°C</span></div></div>
+        <span class="weather-note" id="weather-note">每 40 秒消耗 8 点体温</span>
+      </div>
+      <div class="coin-summary"><span class="coin-icon" aria-hidden="true">◈</span><div><small>金币</small><strong id="coins">0</strong></div></div>
+    </section>
+
+    <div class="play-layout">
+    <div class="play-area">
+    <section class="battlefield" id="battlefield" aria-label="战场">
+      <canvas id="scene" aria-label="侧视战场，点击僵尸可点名"></canvas>
+      <div class="vignette" aria-hidden="true"></div>
+      <div class="field-top">
+        <div class="wall-info" id="wall-info">
+          <div><span id="wall-name">墙厚 Lv.0</span><strong id="wall-value">100 / 100</strong></div>
+          <div class="meter"><span id="wall-meter"></span></div>
+          <p id="wall-layer" hidden></p>
+        </div>
+        <div class="field-state" id="field-state" hidden></div>
+      </div>
+      <div class="streak" id="streak" hidden><span id="streak-label"></span><strong id="streak-count"></strong><small id="streak-reward"></small></div>
+      <aside class="status-console" id="status-console" aria-label="异常与补给动态" hidden>
+        <div class="status-head"><strong>状态动态</strong><span id="status-rate">稳定</span></div>
+        <div id="status-active" class="status-active" hidden></div>
+        <ol id="status-feed" class="status-feed"></ol>
+      </aside>
+      <div class="field-toast" id="toast" aria-live="polite" hidden></div>
+      <div class="intro" id="intro">
+        <div class="intro-content">
+          <p class="intro-kicker">连续尸潮</p>
+          <h1>守住哨线</h1>
+          <p>枪械自动开火，尸潮接连涌来。<br>赚到金币就升级，撑到撤离信号亮起。</p>
+          <button type="button" class="primary hero-button" id="start-button">开始防守 <span aria-hidden="true">→</span></button>
+        </div>
+      </div>
+      <div class="field-overlay" id="modal" hidden></div>
+    </section>
+
+    <section class="hud" aria-label="生存状态和道具">
+      <div class="vitals" id="vitals">
+        <div class="vital health" data-stat="health"><div class="vital-line"><span class="vital-symbol" aria-hidden="true">✚</span><span>生命</span><strong>100</strong></div><div class="meter"><span></span></div></div>
+        <div class="vital food" data-stat="food"><div class="vital-line"><span class="vital-symbol" aria-hidden="true">◈</span><span>饱食</span><strong>80</strong></div><div class="meter"><span></span></div></div>
+        <div class="vital warmth" data-stat="warmth"><div class="vital-line"><span class="vital-symbol" aria-hidden="true">◉</span><span>体温</span><strong>85</strong></div><div class="meter"><span></span></div></div>
+        <div class="vital water" data-stat="water"><div class="vital-line"><span class="vital-symbol" aria-hidden="true">◆</span><span>水分</span><strong>85</strong></div><div class="meter"><span></span></div></div>
+      </div>
+      <div class="inventory"><div class="inventory-head"><span>战术道具</span></div><div id="belt" class="belt"></div></div>
+    </section>
+
+    <div class="supply-strip" aria-label="补给库存，点击手动使用，低值时自动使用"><span class="supply-title">补给 · 可点用</span><div id="supply-counts" class="supply-counts"></div></div>
+    <div class="field-notes"><p id="key-hints"><kbd>左键</kbd> 点名 <kbd>5</kbd> 显形弹 <kbd>6</kbd> 手雷 <kbd>F</kbd> 升级枪械 <kbd>空格</kbd> 暂停</p></div>
+    </div>
+    <section id="shop" class="shop" aria-label="常驻商店"></section>
+    </div>
+  </main>
+</body>
+</html>

@@ -70,7 +70,7 @@
       headers: body ? { "Content-Type": "application/json" } : undefined,
       body: body ? JSON.stringify(body) : undefined
     });
-    return response.json();
+    return response.json().catch(() => ({}));
   }
 
   function save() { localStorage.setItem("pvp-session", JSON.stringify(session)); }
@@ -92,23 +92,41 @@
   async function createRoom() {
     const role = document.querySelector('input[name="role"]:checked').value;
     const bot = $("bot").value;
-    const result = await api("create", { role, opponentBot: bot || undefined });
-    if (!result.token) return showLobby("创建失败");
-    session = { code: result.code, role, token: result.token };
-    save();
-    enterGame();
-    poll();
+    const button = $("create");
+    button.disabled = true;
+    button.textContent = "创建中…";
+    try {
+      const result = await api("create", { role, opponentBot: bot || undefined });
+      if (!result.token) { showLobby(result.error || "创建失败，请重试"); return; }
+      session = { code: result.code, role, token: result.token };
+      save();
+      enterGame();
+      poll();
+    } catch {
+      showLobby("无法连接服务器，请先运行 node pvp/server.js");
+    } finally {
+      button.disabled = false;
+      button.textContent = "创建房间";
+    }
   }
 
   async function joinRoom() {
     const code = $("code").value.trim().toUpperCase();
     if (!code) return;
-    const result = await api("join", { code });
-    if (!result.token) return showLobby("房间不存在或已满");
-    session = { code: result.code, role: result.role, token: result.token };
-    save();
-    enterGame();
-    poll();
+    const button = $("join");
+    button.disabled = true;
+    try {
+      const result = await api("join", { code });
+      if (!result.token) { showLobby(result.error || "房间不存在或已满"); return; }
+      session = { code: result.code, role: result.role, token: result.token };
+      save();
+      enterGame();
+      poll();
+    } catch {
+      showLobby("无法连接服务器，请先运行 node pvp/server.js");
+    } finally {
+      button.disabled = false;
+    }
   }
 
   function leave() {
