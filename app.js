@@ -124,8 +124,10 @@
     if (type === "drop" && data.manualIds.includes(detail.id)) notify(`拾取 · ${data.items[detail.id].name} +1`);
     if (type === "item") {
       const restored = Object.entries(detail.restored).filter(([, amount]) => amount > .05).map(([key, amount]) => `${statNames[key]} +${Math.round(amount)}`).join(" · ");
-      if (detail.automatic) logStatus(`自动使用${data.items[detail.id].name}${restored ? ` · ${restored}` : ""}`, "good");
-      else notify(`已使用 ${data.items[detail.id].name}`);
+      if (!data.manualIds.includes(detail.id)) {
+        const mode = detail.automatic ? "自动" : "手动";
+        logStatus(`${mode}使用${data.items[detail.id].name}${restored ? ` · ${restored}` : ""}`, "good");
+      } else notify(`已使用 ${data.items[detail.id].name}`);
     }
     if (type === "event") notify(detail.name);
     if (type === "low") logStatus(`${statNames[detail.key]}偏低`, "warn");
@@ -288,7 +290,7 @@
       const item = data.items[id];
       const count = game.count(id);
       const trigger = item.clear ? "生命危急时自动使用" : `对应资源降到 ${data.autoThreshold} 时自动使用`;
-      return `<span class="supply-count${count ? "" : " empty"}" title="${item.description} · ${trigger}">${item.name}<strong>×${count}</strong></span>`;
+      return `<button type="button" class="supply-count" data-supply="${id}" title="${item.description} · ${trigger}" aria-label="使用${item.name}，库存 ${count}"${disabled(!count || slotsDisabled)}>${item.name}<strong>×${count}</strong></button>`;
     }).join("");
   }
 
@@ -385,6 +387,10 @@
     const button = event.target.closest("button[data-slot]");
     if (button && !button.disabled) useSlot(Number(button.dataset.slot));
   });
+  supplyCounts.addEventListener("click", event => {
+    const button = event.target.closest("button[data-supply]");
+    if (button && !button.disabled && game.consume(button.dataset.supply)) render();
+  });
   canvas.addEventListener("pointerdown", event => {
     if (game.phase !== "combat" || game.paused || event.button !== 0 || !event.isPrimary) return;
     canvasPress = { id: event.pointerId, x: event.clientX, y: event.clientY };
@@ -409,7 +415,7 @@
       render();
     }
     if (event.key === "Escape" && resetPrompt) cancelReset();
-    else if (event.code === "Space" && !resetPrompt && (game.phase === "combat" || !event.target.closest?.("button, a"))) {
+    else if (event.code === "Space" && !resetPrompt && !event.target.closest?.("button[data-supply]") && (game.phase === "combat" || !event.target.closest?.("button, a"))) {
       event.preventDefault();
       if (game.phase === "combat") { game.togglePause(); render(); }
       else if (game.phase === "ready") startWave();
